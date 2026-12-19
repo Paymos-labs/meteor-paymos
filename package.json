@@ -1,0 +1,19 @@
+{
+  "name": "meteor-paymos",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Paymos crypto payment gateway API client and webhook verifier for Meteor (Atmosphere package paymoslabs:paymos)",
+  "license": "MIT",
+  "author": "Alex Volkov <alex@paymos.io>",
+  "homepage": "https://paymos.io/docs/server-sdks",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Paymos-labs/meteor-paymos.git"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  }
+}

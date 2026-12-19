@@ -1,0 +1,6 @@
+.DS_Store
+.meteor/local/
+node_modules/
+npm-debug.log*
+coverage/
+*.tgz
