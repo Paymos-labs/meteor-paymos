@@ -145,4 +145,10 @@ Tinytest.add('paymoslabs:paymos - checkout URL, redaction, ProblemDetails, clien
     secret: 'whsec_test_secret',
   });
   test.equal(typeof middleware, 'function');
+
+  // Strict boolean is_test fixture aligned with explicit whsec_test_ secret prefix
+  const testPayload =
+    '{"event_id":"evt_tiny_test","event_type":"invoice.paid","version":1,"occurred_at":1700000000,"data":{"invoice_id":"inv_tiny_1","is_test":true}}';
+  const parsedTiny = JSON.parse(testPayload);
+  test.equal(parsedTiny.data.is_test, true);
 });

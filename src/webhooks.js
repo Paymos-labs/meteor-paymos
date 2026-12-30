@@ -586,3 +586,36 @@ export function verifyAndParseWebhook(input) {
     },
   };
 }
+
+/**
+ * Infers the expected `data.is_test` boolean from an explicit `whsec_live_` / `whsec_test_` prefix.
+ * Returns `null` for generic unprefixed `whsec_*` secrets.
+ */
+export function inferExpectedIsTestFromWebhookSecret(secret) {
+  if (typeof secret !== 'string') {
+    return null;
+  }
+  const trimmed = secret.trim();
+  if (trimmed.startsWith('whsec_live_')) {
+    return false;
+  }
+  if (trimmed.startsWith('whsec_test_')) {
+    return true;
+  }
+  return null;
+}
+
+/**
+ * Resolves the exact matched signing secret string from `(secret, previousSecret, matchedSecretIndex)`
+ * without mutating `verifyWebhookSignature` / `verifyAndParseWebhook` return shapes.
+ */
+export function resolveMatchedWebhookSecret(secret, previousSecret, matchedSecretIndex) {
+  if (!Number.isSafeInteger(matchedSecretIndex) || matchedSecretIndex < 0) {
+    return null;
+  }
+  const entries = collectCandidateSecrets(secret, previousSecret);
+  if (!entries || matchedSecretIndex >= entries.length) {
+    return null;
+  }
+  return entries[matchedSecretIndex].value;
+}

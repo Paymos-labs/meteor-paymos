@@ -1,6 +1,6 @@
 {
   "name": "meteor-paymos",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Paymos crypto payment gateway API client and webhook verifier for Meteor (Atmosphere package paymoslabs:paymos)",
   "license": "MIT",

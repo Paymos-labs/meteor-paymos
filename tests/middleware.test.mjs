@@ -514,4 +514,168 @@ describe('createMeteorWebhookMiddleware (WebApp.connectHandlers compatible)', ()
     });
     assertRfc9457Problem(rHugeUint8, 413, 'payload_too_large');
   });
+
+  it('R10-A5-07: enforces explicit whsec_live_/whsec_test_ matched secret prefix vs strict boolean data.is_test before onEvent', async () => {
+    const liveSecret = 'whsec_live_meteor_prod';
+    const testSecret = 'whsec_test_meteor_sandbox';
+
+    const makeBody = (data, eventId = 'evt_meteor_env') =>
+      JSON.stringify({
+        event_id: eventId,
+        event_type: 'invoice.paid',
+        version: 1,
+        occurred_at: now,
+        data,
+      });
+
+    // 1. whsec_live_* rejects true, missing, null, strings, numbers with 403 environment_mismatch before onEvent
+    let liveCalls = 0;
+    await withWebhookServer(
+      {
+        secret: liveSecret,
+        toleranceSeconds: 300,
+        nowSeconds: now,
+        async onEvent() {
+          liveCalls += 1;
+        },
+      },
+      async (_url, port) => {
+        for (const badData of [
+          { invoice_id: 'inv_1', is_test: true },
+          { invoice_id: 'inv_2' },
+          { invoice_id: 'inv_3', is_test: null },
+          { invoice_id: 'inv_4', is_test: 'false' },
+          { invoice_id: 'inv_5', is_test: 0 },
+          { invoice_id: 'inv_6', is_test: 1 },
+        ]) {
+          const raw = makeBody(badData);
+          const res = await rawHttpRequest({
+            port,
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Webhook-Signature': buildWebhookSignatureHeader({
+                secret: liveSecret,
+                timestamp: now,
+                rawBody: raw,
+              }),
+            },
+            chunks: [raw],
+          });
+          assertRfc9457Problem(res, 403, 'environment_mismatch');
+        }
+        assert.equal(liveCalls, 0);
+
+        const okRaw = makeBody({ invoice_id: 'inv_ok', is_test: false }, 'evt_meteor_live_ok');
+        const okRes = await rawHttpRequest({
+          port,
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Webhook-Signature': buildWebhookSignatureHeader({
+              secret: liveSecret,
+              timestamp: now,
+              rawBody: okRaw,
+            }),
+          },
+          chunks: [okRaw],
+        });
+        assert.equal(okRes.status, 200);
+        assert.equal(liveCalls, 1);
+      },
+    );
+
+    // 2. Dual-secret rotation (secret: whsec_live_*, previousSecret: whsec_test_*) tracks exact matched secret
+    let rotCalls = 0;
+    await withWebhookServer(
+      {
+        secret: liveSecret,
+        previousSecret: testSecret,
+        toleranceSeconds: 300,
+        nowSeconds: now,
+        async onEvent() {
+          rotCalls += 1;
+        },
+      },
+      async (_url, port) => {
+        // Signed with previousSecret (whsec_test_*) but payload says is_test: false -> 403
+        const mismatchRaw = makeBody({ invoice_id: 'inv_rot', is_test: false }, 'evt_rot_bad');
+        const rMismatch = await rawHttpRequest({
+          port,
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Webhook-Signature': buildWebhookSignatureHeader({
+              secret: testSecret,
+              timestamp: now,
+              rawBody: mismatchRaw,
+            }),
+          },
+          chunks: [mismatchRaw],
+        });
+        assertRfc9457Problem(rMismatch, 403, 'environment_mismatch');
+        assert.equal(rotCalls, 0);
+
+        // Signed with previousSecret (whsec_test_*) and payload says is_test: true -> 200
+        const okTestRaw = makeBody({ invoice_id: 'inv_rot', is_test: true }, 'evt_rot_test_ok');
+        const rOkTest = await rawHttpRequest({
+          port,
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Webhook-Signature': buildWebhookSignatureHeader({
+              secret: testSecret,
+              timestamp: now,
+              rawBody: okTestRaw,
+            }),
+          },
+          chunks: [okTestRaw],
+        });
+        assert.equal(rOkTest.status, 200);
+
+        // Signed with primary secret (whsec_live_*) and payload says is_test: false -> 200
+        const okLiveRaw = makeBody({ invoice_id: 'inv_rot', is_test: false }, 'evt_rot_live_ok');
+        const rOkLive = await rawHttpRequest({
+          port,
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Webhook-Signature': buildWebhookSignatureHeader({
+              secret: liveSecret,
+              timestamp: now,
+              rawBody: okLiveRaw,
+            }),
+          },
+          chunks: [okLiveRaw],
+        });
+        assert.equal(rOkLive.status, 200);
+        assert.equal(rotCalls, 2);
+      },
+    );
+
+    // 3. Generic unprefixed whsec_* remains backwards compatible without data.is_test
+    let genCalls = 0;
+    await withWebhookServer(
+      {
+        secret: 'whsec_generic_meteor',
+        toleranceSeconds: 300,
+        nowSeconds: now,
+        async onEvent() {
+          genCalls += 1;
+        },
+      },
+      async (_url, port) => {
+        const genRaw = makeBody({ invoice_id: 'inv_gen' }, 'evt_meteor_gen');
+        const rGen = await rawHttpRequest({
+          port,
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Webhook-Signature': buildWebhookSignatureHeader({
+              secret: 'whsec_generic_meteor',
+              timestamp: now,
+              rawBody: genRaw,
+            }),
+          },
+          chunks: [genRaw],
+        });
+        assert.equal(rGen.status, 200);
+        assert.equal(genCalls, 1);
+      },
+    );
+  });
 });

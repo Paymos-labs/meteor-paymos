@@ -12,6 +12,8 @@ import {
   MAX_WEBHOOK_TOLERANCE_SECONDS,
   MIN_WEBHOOK_TOLERANCE_SECONDS,
   extractWebhookSignatureHeader,
+  inferExpectedIsTestFromWebhookSecret,
+  resolveMatchedWebhookSecret,
   verifyAndParseWebhook,
 } from './webhooks.js';
 
@@ -70,6 +72,14 @@ const STATIC_WEBHOOK_PROBLEMS = Object.freeze({
       code: 'timestamp_skew',
       title: 'Unauthorized',
       detail: 'Webhook timestamp is outside the allowed replay tolerance window.',
+    }),
+  ),
+  environment_mismatch: Object.freeze(
+    createProblemDetails({
+      status: 403,
+      code: 'environment_mismatch',
+      title: 'Forbidden',
+      detail: 'Webhook event environment does not match the signing secret environment.',
     }),
   ),
   invalid_utf8: Object.freeze(
@@ -646,6 +656,28 @@ export function createMeteorWebhookMiddleware(options) {
         const problemKey = mapFailureReasonToProblemKey(outcome.stage, outcome.reason);
         sendProblemResponse(res, problemKey);
         return;
+      }
+
+      const matchedSecretValue = resolveMatchedWebhookSecret(
+        resolvedSecret,
+        options.previousSecret,
+        outcome.verification.matchedSecretIndex,
+      );
+      const expectedIsTest = inferExpectedIsTestFromWebhookSecret(matchedSecretValue);
+      if (expectedIsTest !== null) {
+        const eventData = outcome.event.data;
+        const hasOwnIsTest =
+          eventData !== null &&
+          typeof eventData === 'object' &&
+          Object.prototype.hasOwnProperty.call(eventData, 'is_test');
+        if (
+          !hasOwnIsTest ||
+          typeof eventData.is_test !== 'boolean' ||
+          eventData.is_test !== expectedIsTest
+        ) {
+          sendProblemResponse(res, 'environment_mismatch');
+          return;
+        }
       }
 
       if (options.onEvent) {
